@@ -24,22 +24,23 @@ jobs:
             --jq "[.[] | select(.head.sha == \"$SHA\" and .state == \"open\")] | first")
           number=$(echo "$pr" | jq -r '.number // empty')
           if [[ -z "$number" ]]; then
-            echo "No open PR found for SHA $SHA — skipping"
+            echo "No open PR found for SHA $SHA -- skipping"
             exit 0
           fi
           echo "number=$number" >> "$GITHUB_OUTPUT"
           echo "url=$(echo "$pr" | jq -r '.html_url')" >> "$GITHUB_OUTPUT"
 
-          # Dependabot embeds a YAML block in the commit message with update-type
-          # and package-ecosystem for each dependency. Only auto-merge Cargo updates
-          # (GitHub Actions bumps share the same format but are excluded).
-          # Qualify if every dep is patch or minor (none major).
-          commit_msg=$(gh api "repos/$REPO/git/commits/$SHA" --jq '.message')
-          if ! echo "$commit_msg" | grep -q 'package-ecosystem: cargo'; then
-            echo "Not a Cargo update — skipping"
+          # Only Cargo updates merge here. The commit metadata does not name the
+          # ecosystem; Dependabot's branch name does.
+          if [[ "$BRANCH" != dependabot/cargo/* ]]; then
+            echo "Not a Cargo update -- skipping"
             echo "is_eligible=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
+
+          # The commit message lists an update-type for each dependency. Qualify
+          # if every dep is patch or minor (none major).
+          commit_msg=$(gh api "repos/$REPO/git/commits/$SHA" --jq '.message')
           major=$(echo "$commit_msg" \
             | grep 'update-type:' \
             | grep 'version-update:semver-major' \
@@ -53,6 +54,7 @@ jobs:
         env:
           REPO: ${{ github.repository }}
           SHA: ${{ github.event.workflow_run.head_sha }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Merge patch and minor updates
